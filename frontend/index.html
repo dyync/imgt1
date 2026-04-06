@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FLUX Image Generator</title>
+<style>
+  :root {
+    --bg: #0d1117; --surface: #161b22; --border: #30363d;
+    --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
+    --accent-hover: #79c0ff; --danger: #f85149;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg); color: var(--text);
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+    padding: 2rem 1rem;
+  }
+  h1 { font-size: 1.8rem; margin-bottom: .3rem; }
+  .subtitle { color: var(--muted); margin-bottom: 2rem; font-size: .95rem; }
+  .container {
+    width: 100%; max-width: 900px;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;
+  }
+  @media (max-width: 700px) { .container { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 1.5rem;
+  }
+  label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: .35rem; }
+  textarea, input, select {
+    width: 100%; padding: .6rem .8rem; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--bg);
+    color: var(--text); font-size: .95rem; outline: none;
+    transition: border-color .2s;
+  }
+  textarea:focus, input:focus { border-color: var(--accent); }
+  textarea { resize: vertical; min-height: 100px; font-family: inherit; }
+  .field { margin-bottom: 1rem; }
+  .row { display: flex; gap: .8rem; }
+  .row > .field { flex: 1; }
+
+  button {
+    width: 100%; padding: .75rem; border: none; border-radius: 8px;
+    background: var(--accent); color: #fff; font-size: 1rem;
+    font-weight: 600; cursor: pointer; transition: background .2s;
+  }
+  button:hover:not(:disabled) { background: var(--accent-hover); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+
+  .result-area {
+    display: flex; align-items: center; justify-content: center;
+    min-height: 300px; position: relative;
+  }
+  .result-area img {
+    max-width: 100%; border-radius: 8px;
+    box-shadow: 0 4px 24px rgba(0,0,0,.4);
+  }
+  .placeholder { color: var(--muted); text-align: center; }
+
+  .spinner {
+    width: 48px; height: 48px; border: 4px solid var(--border);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .meta { margin-top: .8rem; font-size: .8rem; color: var(--muted); text-align: center; }
+  .error { color: var(--danger); text-align: center; font-size: .9rem; }
+  .download-btn {
+    margin-top: .8rem; background: transparent; border: 1px solid var(--border);
+    color: var(--accent); font-size: .85rem; padding: .5rem;
+  }
+  .download-btn:hover { border-color: var(--accent); }
+</style>
+</head>
+<body>
+
+<h1>FLUX Image Generator</h1>
+<p class="subtitle">Powered by FLUX.1 &mdash; state-of-the-art open image generation</p>
+
+<div class="container">
+  <!-- Controls -->
+  <div class="panel">
+    <div class="field">
+      <label for="prompt">Prompt</label>
+      <textarea id="prompt" placeholder="A photorealistic cat astronaut floating in space, Earth in the background, cinematic lighting"></textarea>
+    </div>
+    <div class="field">
+      <label for="negative">Negative Prompt</label>
+      <textarea id="negative" rows="2" placeholder="blurry, low quality, watermark"></textarea>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label for="width">Width</label>
+        <select id="width">
+          <option value="512">512</option>
+          <option value="768">768</option>
+          <option value="1024" selected>1024</option>
+          <option value="1280">1280</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="height">Height</label>
+        <select id="height">
+          <option value="512">512</option>
+          <option value="768">768</option>
+          <option value="1024" selected>1024</option>
+          <option value="1280">1280</option>
+        </select>
+      </div>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label for="steps">Steps</label>
+        <input type="number" id="steps" value="25" min="1" max="50" />
+      </div>
+      <div class="field">
+        <label for="guidance">Guidance Scale</label>
+        <input type="number" id="guidance" value="3.5" min="0" max="20" step="0.5" />
+      </div>
+    </div>
+    <div class="field">
+      <label for="seed">Seed (blank = random)</label>
+      <input type="number" id="seed" placeholder="Random" />
+    </div>
+    <button id="generate-btn" onclick="generate()">Generate Image</button>
+  </div>
+
+  <!-- Result -->
+  <div class="panel">
+    <div class="result-area" id="result-area">
+      <div class="placeholder">Your image will appear here</div>
+    </div>
+    <div class="meta" id="meta"></div>
+  </div>
+</div>
+
+<script>
+const API = window.location.origin;
+
+async function generate() {
+  const btn = document.getElementById('generate-btn');
+  const area = document.getElementById('result-area');
+  const meta = document.getElementById('meta');
+
+  btn.disabled = true;
+  btn.textContent = 'Generating...';
+  area.innerHTML = '<div class="spinner"></div>';
+  meta.textContent = '';
+
+  const seedVal = document.getElementById('seed').value;
+  const body = {
+    prompt: document.getElementById('prompt').value,
+    negative_prompt: document.getElementById('negative').value,
+    width: parseInt(document.getElementById('width').value),
+    height: parseInt(document.getElementById('height').value),
+    num_inference_steps: parseInt(document.getElementById('steps').value),
+    guidance_scale: parseFloat(document.getElementById('guidance').value),
+  };
+  if (seedVal) body.seed = parseInt(seedVal);
+
+  const t0 = performance.now();
+
+  try {
+    const res = await fetch(`${API}/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      throw new Error(err.detail || res.statusText);
+    }
+    const data = await res.json();
+    const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+
+    area.innerHTML = `<img src="data:image/png;base64,${data.image}" alt="Generated image" />`;
+    meta.innerHTML = `Seed: ${data.seed} &middot; ${elapsed}s
+      <br><button class="download-btn" onclick="download('${data.seed}')">Download PNG</button>`;
+
+    // stash for download
+    window._lastImage = data.image;
+    window._lastSeed = data.seed;
+  } catch (e) {
+    area.innerHTML = `<div class="error">${e.message}</div>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Generate Image';
+  }
+}
+
+function download(seed) {
+  const a = document.createElement('a');
+  a.href = `data:image/png;base64,${window._lastImage}`;
+  a.download = `flux_${seed}.png`;
+  a.click();
+}
+</script>
+</body>
+</html>

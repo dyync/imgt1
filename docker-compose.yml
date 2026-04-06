@@ -1,0 +1,29 @@
+services:
+  image-gen:
+    build: .
+    ports:
+      - "7860:7860"
+    environment:
+      # Default: FLUX.1-schnell (Apache 2.0, no token needed, 4 steps)
+      # For best quality: FLUX.1-dev (needs HF_TOKEN, use 20-30 steps)
+      - MODEL_ID=black-forest-labs/FLUX.1-schnell
+      - HF_TOKEN=${HF_TOKEN:-}
+    volumes:
+      # Persist downloaded models between restarts
+      - hf-cache:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    # Serve frontend via FastAPI static mount
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:7860/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  hf-cache:
